@@ -3,7 +3,7 @@ export const base = process.env.NEXT_PUBLIC_ASSETS_BASE ?? "";
 export const CONTENU_DEFAUT = {
   preuve: { chantiers: "", annees: "", note: "", avis: "", zone: "" },
   realisations: Array.from({ length: 7 }, (_, i) => ({ id: `r${i + 1}`, url: `/realisations/r${i + 1}.jpg`, legende: "" })),
-  videos: Array.from({ length: 8 }, (_, i) => ({ id: `v${i + 1}`, url: `/landing-reels/reel-${i + 1}.mp4`, poster: `/landing-reels/reel-${i + 1}.jpg`, titre: "" })),
+  videos: [1, 2, 3, 5, 6, 7, 8].map((n) => ({ id: `v${n}`, url: `/landing-reels/reel-${n}.mp4`, poster: `/landing-reels/reel-${n}.jpg`, titre: "" })),
   temoignages: [] as { id: string; citation: string; auteur: string; detail?: string }[],
   faq: [
     { id: "f1", question: "Combien coûte une rénovation clé en main ?", reponse: "Chaque projet est chiffré sur mesure, par corps d'état, après visite du bien. L'appel découverte permet de valider une première fourchette." },
