@@ -4,7 +4,7 @@ import { ajouterEvenement, instantParis, plagesOccupees } from "./agenda";
 const TZ = "Europe/Paris";
 const cfg = () => ({
   jours: (process.env.RDV_JOURS ?? "1,2,3,4,5").split(",").map((n) => Number(n.trim())),
-  plages: [process.env.RDV_MATIN ?? "09:00-12:00", process.env.RDV_APRES_MIDI ?? "14:00-18:00"].filter(Boolean),
+  plages: [process.env.RDV_MATIN ?? "09:00-19:00", process.env.RDV_APRES_MIDI ?? ""].filter(Boolean),
   duree: Number(process.env.RDV_DUREE_MIN ?? 30),
   delaiH: Number(process.env.RDV_DELAI_MIN_HEURES ?? 4),
   horizon: Number(process.env.RDV_HORIZON_JOURS ?? 14),

@@ -48,18 +48,22 @@ export async function POST(req: Request) {
   const date = txt(b.date, 10), heure = txt(b.heure, 5), motif = txt(b.motif, 100);
   if (!date || !heure || !motif) return NextResponse.json({ ok: false, erreur: "Créneau manquant." }, { status: 400 });
   if (!(await creneauxDuJour(date)).includes(heure)) {
-    return NextResponse.json({ ok: false, erreur: "Ce créneau n'est plus disponible. Choisissez-en un autre." }, { status: 409 });
+    return NextResponse.json({ ok: false, personId: id, creneau: true, erreur: "Ce créneau n'est plus disponible. Choisissez-en un autre." }, { status: 409 });
   }
   const { error } = await sb.from("rdv_reservations").insert({ lead_id: id, motif, date, heure });
   if (error) {
     const pris = error.code === "23505";
-    return NextResponse.json({ ok: false, erreur: pris ? "Ce créneau vient d'être pris. Choisissez-en un autre." : "Réservation impossible." }, { status: pris ? 409 : 500 });
+    return NextResponse.json({ ok: false, personId: id, creneau: pris, erreur: pris ? "Ce créneau vient d'être pris. Choisissez-en un autre." : "Réservation impossible." }, { status: pris ? 409 : 500 });
   }
   await sb.from("rdv_leads").update({ statut_formulaire: "rdv_reserve", updated_at: new Date().toISOString() }).eq("id", id);
 
+  // Priorité haute : bien en cours de financement (règle provisoire, à confirmer)
+  const priorite = b.statut_bien === "En financement" ? "Priorité haute" : "Normale";
+  const campagne = (b.utm_source ? [b.utm_source, b.utm_medium].filter(Boolean).join(" · ") : b.canal) || "direct";
   const resume = [
-    `Statut du bien : ${b.statut_bien ?? "-"}`, `Projet : ${b.projet_type ?? "-"}`, `Ville : ${b.ville ?? "-"}`,
+    `Adresse du bien : ${b.ville ?? "-"}`, `Le bien : ${b.statut_bien ?? "-"}`, `Projet : ${b.projet_type ?? "-"}`,
     `Surface : ${b.surface || "-"}`, `Budget : ${b.budget ?? "-"}`, `Démarrage : ${b.demarrage ?? "-"}`, `Précisions : ${b.precisions || "-"}`,
+    `Priorité : ${priorite}`, `Campagne : ${campagne}`,
   ].join("\n");
   await inscrireAgenda(date, heure, `RDV ${prenom} ${nom} — ${motif}`, `${tel} — ${email}\n\n${resume}`);
   await mailsReservation({ prenom, nom, email, telephone: tel, date, heure, motif, resume });

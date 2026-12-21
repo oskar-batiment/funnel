@@ -4,18 +4,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CONTENU_DEFAUT, asset, type Contenu } from "@/lib/contenu";
 
 const MOTIFS = [
-  { cle: "visio", nom: "Rendez-vous en visio (30 min)" },
-  { cle: "telephone", nom: "Appel téléphonique (30 min)" },
+  { cle: "telephone", nom: "Appel téléphonique (30 min)", court: "Par téléphone" },
+  { cle: "visio", nom: "Rendez-vous en visio (30 min)", court: "En visio" },
 ];
-const STATUTS = [
-  { cle: "proprietaire", nom: "Je suis propriétaire", sous: "Le bien est à moi" },
-  { cle: "sous_compromis", nom: "Sous compromis", sous: "La signature approche" },
-  { cle: "en_recherche", nom: "Je cherche encore", sous: "Pas de bien en vue" },
-];
-const TYPES = ["Rénovation complète", "Division", "Colocation", "Location courte durée", "Autre"];
-const SURFACES = ["< 50 m²", "50 à 100 m²", "100 à 200 m²", "> 200 m²"];
-const BUDGETS = ["< 50 k€", "50 à 150 k€", "150 à 300 k€", "> 300 k€", "Je ne sais pas encore"];
-const DEMARRAGES = ["Dès que possible", "Sous 3 mois", "Sous 6 mois", "Plus tard"];
+
+// Questions à réponse en un clic (version validée), dans l'ordre Q1 à Q5
+const CHOIX = [
+  { cle: "statut_bien", titre: "Où en êtes-vous ?", options: ["Propriétaire", "En financement", "En recherche active"] },
+  { cle: "projet_type", titre: "Quel est votre projet ?", options: ["Location courte durée", "Location meublée", "Location nue", "Immeuble", "Résidence secondaire", "Résidence principale", "Autre"] },
+  { cle: "surface", titre: "Quelle surface ?", options: ["Moins de 50m²", "Entre 50 et 90m²", "Entre 90m² et 150m²", "Plus de 150m²"] },
+  { cle: "budget", titre: "Quel budget travaux envisagé ?", options: ["Moins de 30.000€", "Entre 30.000€ et 60.000€", "Entre 60.000€ et 100.000€", "Plus de 100.000€", "Je ne sais pas encore"] },
+  { cle: "demarrage", titre: "Quand souhaitez-vous démarrer ?", options: ["Moins de 3 mois", "Entre 3 et 6 mois", "Plus tard"] },
+] as const;
+const NB_QUESTIONS = 8;
 const ETAPES = [
   { n: 1, titre: "Appel découverte", texte: "30 min pour comprendre votre bien, acquis ou sous compromis, votre projet et votre budget." },
   { n: 2, titre: "Visite et conception", texte: "Visite du bien, plans d'aménagement et devis détaillé par corps d'état." },
@@ -65,7 +66,7 @@ function push(event: string, data: Record<string, unknown> = {}) {
 
 const VIDE = {
   prenom: "", nom_famille: "", telephone: "", email: "", consentement: false,
-  statut_bien: "", projet_type: [] as string[], ville: "", surface: "", budget: "", demarrage: "", precisions: "",
+  statut_bien: "", projet_type: "", ville: "", surface: "", budget: "", demarrage: "", precisions: "",
 };
 type Form = typeof VIDE;
 
@@ -108,7 +109,6 @@ export default function Rdv() {
   const [busy, setBusy] = useState(false);
   const [erreurResa, setErreurResa] = useState<string | null>(null);
   const [confirme, setConfirme] = useState(false);
-  const [enRecherche, setEnRecherche] = useState(false);
   const [sticky, setSticky] = useState(false);
   const [demarre, setDemarre] = useState(false);
 
@@ -142,7 +142,7 @@ export default function Rdv() {
     utm.current = u;
     const r = setTimeout(() => {
       try {
-        const s = sessionStorage.getItem("rdv_form");
+        const s = sessionStorage.getItem("rdv_form_v2");
         if (s) setF({ ...VIDE, ...JSON.parse(s) });
         const l = sessionStorage.getItem("rdv_lead");
         if (l) setLeadId(l);
@@ -151,7 +151,7 @@ export default function Rdv() {
     return () => { clearTimeout(r); clearTimeout(t); };
   }, []);
 
-  useEffect(() => { try { sessionStorage.setItem("rdv_form", JSON.stringify(f)); } catch {} }, [f]);
+  useEffect(() => { try { sessionStorage.setItem("rdv_form_v2", JSON.stringify(f)); } catch {} }, [f]);
 
   useEffect(() => {
     let vivant = true;
@@ -172,15 +172,15 @@ export default function Rdv() {
     const io = new IntersectionObserver(([e]) => setSticky(!e.isIntersecting), { threshold: 0.12 });
     io.observe(el);
     return () => io.disconnect();
-  }, [confirme, enRecherche]);
+  }, [confirme]);
 
   // Déplace le focus vers le titre de la nouvelle étape (lecteurs d'écran et clavier)
   useEffect(() => {
     if (premier.current) { premier.current = false; return; }
     carteRef.current?.querySelector<HTMLElement>("[data-titre-etape]")?.focus({ preventScroll: true });
-  }, [etape, motif, date]);
+  }, [etape]);
 
-  useEffect(() => { if (confirme || enRecherche) finRef.current?.focus(); }, [confirme, enRecherche]);
+  useEffect(() => { if (confirme) finRef.current?.focus(); }, [confirme]);
 
   // Après un échec de validation, place le focus sur le premier champ invalide
   useEffect(() => {
@@ -206,7 +206,28 @@ export default function Rdv() {
 
   const debut = () => { if (!demarre) { setDemarre(true); push("form_start"); } };
 
-  const etape1 = async () => {
+  const repondre = (k: (typeof CHOIX)[number]["cle"], v: string) => {
+    debut();
+    set(k)(v);
+    push(`form_step_${etape}`, { [k]: v });
+    setEtape(etape + 1);
+  };
+
+  const validerAdresse = () => {
+    if (f.ville.trim().length < 5) { setErr({ ville: "Indiquez l'adresse du bien." }); return; }
+    setErr({});
+    push("form_step_6");
+    setEtape(7);
+  };
+
+  const validerCreneau = () => {
+    if (!date || !heure || !motif) return;
+    setErreurResa(null);
+    push("form_step_7");
+    setEtape(8);
+  };
+
+  const reserver = async () => {
     if (busy) return;
     const e: Record<string, string> = {};
     if (f.prenom.trim().length < 2) e.prenom = "Indiquez votre prénom.";
@@ -217,76 +238,27 @@ export default function Rdv() {
     setErr(e);
     if (Object.keys(e).length > 0) return;
     if (piege.current?.value || !humain.current) return;
-    setErreurResa(null);
     setBusy(true);
+    setErreurResa(null);
     try {
       const { ok, d } = await envoyer({
-        action: "partiel", prenom: f.prenom, nom_famille: f.nom_famille, telephone: f.telephone, email: f.email,
-        consentement: f.consentement ? "oui" : "",
+        personId: leadId, motif, date, heure, prenom: f.prenom, nom_famille: f.nom_famille, telephone: f.telephone,
+        email: f.email, ville: f.ville, statut_bien: f.statut_bien, projet_type: f.projet_type, surface: f.surface,
+        budget: f.budget, demarrage: f.demarrage, precisions: f.precisions, consentement: f.consentement ? "oui" : "",
       });
-      if (ok && d.personId) {
+      if (d.personId) {
         setLeadId(d.personId);
         try { sessionStorage.setItem("rdv_lead", d.personId); } catch {}
       }
+      if (!ok || !d.ok) {
+        // Créneau pris entre-temps : retour au choix du créneau
+        if (d.creneau) { setHeure(""); setCreneaux(null); setDate(""); setEtape(7); }
+        throw new Error(d.erreur ?? "Réservation impossible.");
+      }
       push("lead_created");
-    } catch {} finally {
-      setBusy(false);
-      setEtape(2);
-    }
-  };
-
-  const qualif = (extra: Record<string, unknown>, statut: string) =>
-    envoyer({ action: "qualif", personId: leadId, prenom: f.prenom, nom_famille: f.nom_famille, telephone: f.telephone, email: f.email, statut_formulaire: statut, ...extra })
-      .catch(() => ({ ok: false, d: {} }));
-
-  const choisirStatut = async (s: string) => {
-    set("statut_bien")(s);
-    push("form_step_2", { statut_bien: s });
-    qualif({ statut_bien: s }, s === "en_recherche" ? "en_recherche" : "etape_2");
-    if (s === "en_recherche") { setEnRecherche(true); push("lead_en_recherche"); return; }
-    setEtape(3);
-  };
-
-  const etape3 = () => {
-    const e: Record<string, string> = {};
-    if (f.projet_type.length === 0) e.projet_type = "Choisissez au moins un type de projet.";
-    if (f.ville.trim().length < 2) e.ville = "Indiquez la ville ou le code postal.";
-    setErr(e);
-    if (Object.keys(e).length > 0) return;
-    push("form_step_3");
-    qualif({ statut_bien: f.statut_bien, projet_type: f.projet_type.join(", "), ville: f.ville, surface: f.surface }, "etape_3");
-    setEtape(4);
-  };
-
-  const etape4 = () => {
-    const e: Record<string, string> = {};
-    if (!f.budget) e.budget = "Choisissez un budget, même approximatif.";
-    if (!f.demarrage) e.demarrage = "Choisissez un démarrage.";
-    setErr(e);
-    if (Object.keys(e).length > 0) return;
-    push("form_step_4");
-    qualif({
-      statut_bien: f.statut_bien, projet_type: f.projet_type.join(", "), ville: f.ville, surface: f.surface,
-      budget: f.budget, demarrage: f.demarrage, precisions: f.precisions,
-    }, "etape_3");
-    setEtape(5);
-  };
-
-  const reserver = async (h: string) => {
-    if (busy) return;
-    setHeure(h);
-    setBusy(true);
-    setErreurResa(null);
-    try {
-      const { ok, d } = await envoyer({
-        personId: leadId, motif, date, heure: h, prenom: f.prenom, nom_famille: f.nom_famille, telephone: f.telephone,
-        email: f.email, ville: f.ville, statut_bien: f.statut_bien, projet_type: f.projet_type.join(", "), surface: f.surface,
-        budget: f.budget, demarrage: f.demarrage, precisions: f.precisions, consentement: f.consentement ? "oui" : "",
-      });
-      if (!ok || !d.ok) throw new Error(d.erreur ?? "Réservation impossible.");
       push("form_complete");
-      push("rdv_booked", { date, heure: h });
-      try { sessionStorage.removeItem("rdv_form"); sessionStorage.removeItem("rdv_lead"); } catch {}
+      push("rdv_booked", { date, heure });
+      try { sessionStorage.removeItem("rdv_form_v2"); sessionStorage.removeItem("rdv_lead"); } catch {}
       setConfirme(true);
     } catch (e) {
       setErreurResa(e instanceof Error ? e.message : "Réservation impossible.");
@@ -322,16 +294,6 @@ export default function Rdv() {
                 {f.prenom ? `${f.prenom}, votre` : "Votre"} rendez-vous est réservé le <strong className="text-white">{formatJour(date)}</strong> à <strong className="text-white">{heure}</strong> ({motif.includes("téléph") ? "par téléphone" : "en visio"}). Vous recevez un e-mail de confirmation.
               </p>
             </div>
-          ) : enRecherche ? (
-            <div ref={finRef} tabIndex={-1} role="status" className="my-auto w-full rounded-3xl border border-white/15 bg-white/10 p-8 text-center outline-none backdrop-blur-xl">
-              <h1 className="titre text-2xl uppercase tracking-tight text-white sm:text-3xl">On se reparle dès que vous avez un bien en vue</h1>
-              <p className="mx-auto mt-4 max-w-md text-[15px] leading-relaxed text-white/75">
-                Nous intervenons une fois le bien trouvé. Revenez vers nous avant de faire votre offre : nous chiffrons les travaux pour sécuriser votre achat. Vos coordonnées sont bien enregistrées.
-              </p>
-              <button type="button" onClick={() => galerieRef.current?.scrollIntoView({ behavior: doux() })} className="mt-6 rounded-xl border border-white/25 px-5 py-3 text-[13px] font-semibold text-white/85 transition hover:border-white/60">
-                Voir nos réalisations
-              </button>
-            </div>
           ) : (
             <div className="my-auto w-full" ref={formRef}>
               <h1 className="titre text-center text-[30px] uppercase leading-[1.12] tracking-tight text-white sm:text-[40px]">
@@ -342,19 +304,82 @@ export default function Rdv() {
               </p>
 
               <div ref={carteRef} className="mt-6 rounded-3xl border border-white/15 bg-white/[0.08] p-5 backdrop-blur-xl sm:p-7">
-                <div className="mb-5 flex items-center gap-2" role="progressbar" aria-label="Progression du formulaire" aria-valuemin={1} aria-valuemax={4} aria-valuenow={Math.min(etape, 4)} aria-valuetext={etape <= 4 ? `Étape ${etape} sur 4` : "Choix du créneau"}>
-                  {[1, 2, 3, 4].map((n) => (
+                <div className="mb-5 flex items-center gap-2" role="progressbar" aria-label="Progression du formulaire" aria-valuemin={1} aria-valuemax={NB_QUESTIONS} aria-valuenow={etape} aria-valuetext={`Question ${etape} sur ${NB_QUESTIONS}`}>
+                  {Array.from({ length: NB_QUESTIONS }, (_, i) => i + 1).map((n) => (
                     <div key={n} aria-hidden="true" className={`h-1.5 flex-1 rounded-full transition ${n <= etape ? "bg-rouge" : "bg-white/15"}`} />
                   ))}
                   <span className="ml-2 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-white/65">
-                    {etape <= 4 ? `Étape ${etape}/4` : "Votre créneau"}
+                    {etape}/{NB_QUESTIONS}
                   </span>
                 </div>
                 <input ref={piege} type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" name="site_web" className="piege-rdv" />
 
-                {etape === 1 && (
-                  <form className="grid gap-3 sm:grid-cols-2" noValidate aria-labelledby="titre-etape-1" onSubmit={(e) => { e.preventDefault(); void etape1(); }}>
-                    <h2 id="titre-etape-1" data-titre-etape tabIndex={-1} className="titre etape-titre text-sm uppercase tracking-tight text-white sm:col-span-2">Commençons par vous</h2>
+                {etape <= CHOIX.length && (() => {
+                  const q = CHOIX[etape - 1];
+                  return (
+                    <div key={q.cle}>
+                      <h2 data-titre-etape tabIndex={-1} className="titre etape-titre text-sm uppercase tracking-tight text-white">{q.titre}</h2>
+                      <div className="mt-4 space-y-2.5">
+                        {q.options.map((v) => (
+                          <button key={v} type="button" aria-pressed={f[q.cle] === v} onClick={() => repondre(q.cle, v)} className={choix}>
+                            <span className="font-medium">{v}</span><span className="text-rouge">→</span>
+                          </button>
+                        ))}
+                      </div>
+                      {etape > 1 && <button type="button" onClick={() => setEtape(etape - 1)} className="mt-5 py-2 text-sm text-white/70 hover:text-white">← Retour</button>}
+                    </div>
+                  );
+                })()}
+
+                {etape === 6 && (
+                  <form noValidate onSubmit={(e) => { e.preventDefault(); validerAdresse(); }}>
+                    <h2 data-titre-etape tabIndex={-1} className="titre etape-titre text-sm uppercase tracking-tight text-white">Adresse du bien</h2>
+                    <div className="mt-4">
+                      <input id="f-ville" name="adresse" aria-label="Adresse du bien" className={champ} value={f.ville} onChange={(e) => set("ville")(e.target.value)} placeholder="Numéro, rue, code postal, ville" autoComplete="street-address" enterKeyHint="next" required {...inv("ville")} />{erreur("ville")}</div>
+                    <button type="submit" className={`${bouton} mt-5 w-full`}>Continuer →</button>
+                    <button type="button" onClick={() => setEtape(5)} className="mt-4 py-2 text-sm text-white/70 hover:text-white">← Retour</button>
+                  </form>
+                )}
+
+                {etape === 7 && (
+                  <div>
+                    <h2 data-titre-etape tabIndex={-1} className="titre etape-titre text-sm uppercase tracking-tight text-white">Quand êtes-vous disponible pour échanger ?</h2>
+                    <p className="mt-1.5 text-sm text-white/65">Du lundi au vendredi, de 9h00 à 19h00.</p>
+                    <p className={`${label} mt-4`}>Jour</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {jours.length === 0 ? <p className="col-span-full text-sm text-white/65">Chargement…</p> : jours.map((j) => (
+                        <button key={j} type="button" aria-pressed={date === j} onClick={() => { if (j !== date) { setCreneaux(null); setDate(j); setHeure(""); } }} className={`${puce(date === j)} capitalize`}>
+                          {new Date(`${j}T00:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}
+                        </button>
+                      ))}
+                    </div>
+                    {date && (
+                      <>
+                        <p className={`${label} mt-4`}>Heure</p>
+                        <div className="grid grid-cols-4 gap-2">
+                          {creneaux === null ? <p className="col-span-full text-sm text-white/65">Chargement…</p> : creneaux.length === 0 ? (
+                            <p className="col-span-full text-sm text-white/65">Aucun créneau ce jour-là. Choisissez un autre jour.</p>
+                          ) : creneaux.map((h) => (
+                            <button key={h} type="button" aria-pressed={heure === h} onClick={() => setHeure(h)} className={puce(heure === h)}>{h}</button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                    <p className={`${label} mt-4`}>Format</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {MOTIFS.map((m) => (
+                        <button key={m.cle} type="button" aria-pressed={motif === m.nom} onClick={() => setMotif(m.nom)} className={puce(motif === m.nom)}>{m.court}</button>
+                      ))}
+                    </div>
+                    {erreurResa && <p role="alert" className="mt-3 rounded-lg bg-rose-500/20 px-4 py-2.5 text-sm font-medium text-rose-100">{erreurResa}</p>}
+                    <button type="button" onClick={validerCreneau} disabled={!date || !heure || !motif} className={`${bouton} mt-5 w-full`}>Continuer →</button>
+                    <button type="button" onClick={() => setEtape(6)} className="mt-4 py-2 text-sm text-white/70 hover:text-white">← Retour</button>
+                  </div>
+                )}
+
+                {etape === 8 && (
+                  <form className="grid gap-3 sm:grid-cols-2" noValidate aria-labelledby="titre-coordonnees" onSubmit={(e) => { e.preventDefault(); void reserver(); }}>
+                    <h2 id="titre-coordonnees" data-titre-etape tabIndex={-1} className="titre etape-titre text-sm uppercase tracking-tight text-white sm:col-span-2">Dernière étape : comment vous joindre ?</h2>
                     <div><label htmlFor="f-prenom" className={label}>Prénom</label>
                       <input id="f-prenom" name="prenom" className={champ} value={f.prenom} onChange={(e) => set("prenom")(e.target.value)} onFocus={debut} autoComplete="given-name" enterKeyHint="next" placeholder="Camille" required {...inv("prenom")} />{erreur("prenom")}</div>
                     <div><label htmlFor="f-nom" className={label}>Nom</label>
@@ -363,120 +388,18 @@ export default function Rdv() {
                       <input id="f-tel" name="telephone" className={champ} value={f.telephone} onChange={(e) => set("telephone")(e.target.value)} onFocus={debut} type="tel" autoComplete="tel" enterKeyHint="next" placeholder="06 12 34 56 78" required {...inv("telephone")} />{erreur("telephone")}</div>
                     <div><label htmlFor="f-email" className={label}>E-mail</label>
                       <input id="f-email" name="email" className={champ} value={f.email} onChange={(e) => set("email")(e.target.value)} onFocus={debut} type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} enterKeyHint="done" placeholder="vous@email.fr" required {...inv("email")} />{erreur("email")}</div>
+                    <div className="sm:col-span-2"><label htmlFor="f-precisions" className={label}>Précisions sur votre projet <span className="font-normal text-white/60">(optionnel)</span></label>
+                      <textarea id="f-precisions" name="precisions" className={`${champ} min-h-[72px] resize-none leading-relaxed`} rows={2} value={f.precisions} onChange={(e) => set("precisions")(e.target.value)} /></div>
                     <label htmlFor="f-consentement" className="flex cursor-pointer items-start gap-3 py-1 sm:col-span-2">
                       <input id="f-consentement" name="consentement" type="checkbox" checked={f.consentement} onChange={(e) => set("consentement")(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-rouge" required {...inv("consentement")} />
-                      <span className="text-[13px] leading-snug text-white/70">J&apos;accepte qu&apos;OSKA.R me recontacte au sujet de mon projet.</span>
+                      <span className="text-[13px] leading-snug text-white/70">J&apos;accepte qu&apos;Oskar me recontacte au sujet de mon projet.</span>
                     </label>
                     {err.consentement && <p id="err-consentement" role="alert" className="text-[12.5px] font-medium text-rose-300 sm:col-span-2">{err.consentement}</p>}
-                    <button type="submit" disabled={busy} className={`${bouton} sm:col-span-2`}>{busy ? "…" : "Continuer →"}</button>
+                    <button type="submit" disabled={busy} className={`${bouton} sm:col-span-2`}>{busy ? "…" : "Je confirme mon rendez-vous"}</button>
+                    {erreurResa && <p role="alert" className="rounded-lg bg-rose-500/20 px-4 py-2.5 text-sm font-medium text-rose-100 sm:col-span-2">{erreurResa}</p>}
                     <p className="text-center text-[12px] text-white/60 sm:col-span-2">Vos coordonnées restent confidentielles. Aucun démarchage.</p>
+                    <button type="button" onClick={() => setEtape(7)} className="py-2 text-sm text-white/70 hover:text-white sm:col-span-2">← Retour</button>
                   </form>
-                )}
-
-                {etape === 2 && (
-                  <div>
-                    <h2 data-titre-etape tabIndex={-1} className="titre etape-titre text-sm uppercase tracking-tight text-white">Où en êtes-vous avec le bien ?</h2>
-                    <div className="mt-4 space-y-2.5">
-                      {STATUTS.map((s) => (
-                        <button key={s.cle} type="button" onClick={() => void choisirStatut(s.cle)} className={choix}>
-                          <span><span className="block font-medium">{s.nom}</span><span className="block text-[12.5px] text-white/65">{s.sous}</span></span>
-                          <span className="text-rouge">→</span>
-                        </button>
-                      ))}
-                    </div>
-                    <button type="button" onClick={() => setEtape(1)} className="mt-5 py-2 text-sm text-white/70 hover:text-white">← Retour</button>
-                  </div>
-                )}
-
-                {etape === 3 && (
-                  <div>
-                    {f.statut_bien === "sous_compromis" && (
-                      <p className="mb-4 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-[13.5px] leading-snug text-emerald-100">
-                        Bonne nouvelle : nous chiffrons vos travaux avant la signature. Devis utilisable pour votre dossier bancaire.
-                      </p>
-                    )}
-                    <h2 data-titre-etape tabIndex={-1} className="titre etape-titre text-sm uppercase tracking-tight text-white">Parlez-nous de votre projet</h2>
-                    <p id="l-type" className={`${label} mt-4`}>Type de projet</p>
-                    <div className="flex flex-wrap gap-2" role="group" aria-labelledby="l-type">
-                      {TYPES.map((t) => {
-                        const on = f.projet_type.includes(t);
-                        return <button key={t} type="button" aria-pressed={on} onClick={() => set("projet_type")(on ? f.projet_type.filter((x) => x !== t) : [...f.projet_type, t])} className={puce(on)}>{t}</button>;
-                      })}
-                    </div>
-                    {erreur("projet_type")}
-                    <div className="mt-4"><label htmlFor="f-ville" className={label}>Ville ou code postal</label>
-                      <input id="f-ville" name="ville" className={champ} value={f.ville} onChange={(e) => set("ville")(e.target.value)} placeholder="Morangis, 91420" autoComplete="address-level2" required {...inv("ville")} />{erreur("ville")}</div>
-                    <p id="l-surface" className={`${label} mt-4`}>Surface approximative <span className="font-normal text-white/60">(facultatif)</span></p>
-                    <div className="flex flex-wrap gap-2" role="group" aria-labelledby="l-surface">
-                      {SURFACES.map((s) => <button key={s} type="button" aria-pressed={f.surface === s} onClick={() => set("surface")(f.surface === s ? "" : s)} className={puce(f.surface === s)}>{s}</button>)}
-                    </div>
-                    <button type="button" onClick={etape3} className={`${bouton} mt-5 w-full`}>Continuer →</button>
-                    <button type="button" onClick={() => setEtape(2)} className="mt-4 py-2 text-sm text-white/70 hover:text-white">← Retour</button>
-                  </div>
-                )}
-
-                {etape === 4 && (
-                  <div>
-                    <h2 data-titre-etape tabIndex={-1} className="titre etape-titre text-sm uppercase tracking-tight text-white">Budget et calendrier</h2>
-                    <p id="l-budget" className={`${label} mt-4`}>Budget travaux estimé</p>
-                    <div className="flex flex-wrap gap-2" role="group" aria-labelledby="l-budget">
-                      {BUDGETS.map((b) => <button key={b} type="button" aria-pressed={f.budget === b} onClick={() => set("budget")(b)} className={puce(f.budget === b)}>{b}</button>)}
-                    </div>
-                    {erreur("budget")}
-                    <p id="l-demarrage" className={`${label} mt-4`}>Démarrage souhaité</p>
-                    <div className="flex flex-wrap gap-2" role="group" aria-labelledby="l-demarrage">
-                      {DEMARRAGES.map((d) => <button key={d} type="button" aria-pressed={f.demarrage === d} onClick={() => set("demarrage")(d)} className={puce(f.demarrage === d)}>{d}</button>)}
-                    </div>
-                    {erreur("demarrage")}
-                    <div className="mt-4"><label htmlFor="f-precisions" className={label}>Précisions <span className="font-normal text-white/60">(facultatif)</span></label>
-                      <textarea id="f-precisions" name="precisions" className={`${champ} min-h-[88px] resize-none leading-relaxed`} rows={3} value={f.precisions} onChange={(e) => set("precisions")(e.target.value)} placeholder="Lien de l'annonce, état du bien, contraintes…" /></div>
-                    <button type="button" onClick={etape4} className={`${bouton} mt-5 w-full`}>Réserver mes 30 min offertes</button>
-                    <button type="button" onClick={() => setEtape(3)} className="mt-4 py-2 text-sm text-white/70 hover:text-white">← Retour</button>
-                  </div>
-                )}
-
-                {etape === 5 && (
-                  <div>
-                    {!motif ? (
-                      <>
-                        <h2 data-titre-etape tabIndex={-1} className="titre etape-titre text-sm uppercase tracking-tight text-white">Comment préférez-vous échanger ?</h2>
-                        <div className="mt-4 space-y-2.5">
-                          {MOTIFS.map((m) => (
-                            <button key={m.cle} type="button" onClick={() => setMotif(m.nom)} className={choix}>
-                              <span className="font-medium">{m.nom}</span><span className="text-rouge">→</span>
-                            </button>
-                          ))}
-                        </div>
-                        <button type="button" onClick={() => setEtape(4)} className="mt-5 py-2 text-sm text-white/70 hover:text-white">← Retour</button>
-                      </>
-                    ) : !date ? (
-                      <>
-                        <h2 data-titre-etape tabIndex={-1} className="titre etape-titre text-sm uppercase tracking-tight text-white">Choisissez un jour</h2>
-                        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                          {jours.length === 0 ? <p className="text-sm text-white/65">Chargement…</p> : jours.map((j) => (
-                            <button key={j} type="button" onClick={() => { setCreneaux(null); setDate(j); setHeure(""); }} className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-3 text-sm font-medium capitalize text-white transition hover:border-white/50 hover:bg-white/[0.12]">
-                              {new Date(`${j}T00:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}
-                            </button>
-                          ))}
-                        </div>
-                        <button type="button" onClick={() => setMotif("")} className="mt-5 py-2 text-sm text-white/70 hover:text-white">← Retour</button>
-                      </>
-                    ) : (
-                      <>
-                        <h2 data-titre-etape tabIndex={-1} className="titre etape-titre text-sm capitalize tracking-tight text-white">{formatJour(date)}</h2>
-                        <p className="text-sm text-white/65">Choisissez une heure</p>
-                        <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4">
-                          {creneaux === null ? <p className="text-sm text-white/65">Chargement…</p> : creneaux.length === 0 ? (
-                            <p className="col-span-full text-sm text-white/65">Aucun créneau ce jour-là. Choisissez un autre jour.</p>
-                          ) : creneaux.map((h) => (
-                            <button key={h} type="button" onClick={() => void reserver(h)} disabled={busy} className="rounded-lg border border-white/15 bg-white/[0.06] py-2.5 text-sm font-semibold text-white transition hover:border-rouge hover:bg-rouge disabled:opacity-50">{h}</button>
-                          ))}
-                        </div>
-                        {erreurResa && <p role="alert" className="mt-3 rounded-lg bg-rose-500/20 px-4 py-2.5 text-sm font-medium text-rose-100">{erreurResa}</p>}
-                        <button type="button" onClick={() => { setDate(""); setCreneaux(null); }} className="mt-5 py-2 text-sm text-white/70 hover:text-white">← Changer de jour</button>
-                      </>
-                    )}
-                  </div>
                 )}
               </div>
 
@@ -617,7 +540,7 @@ export default function Rdv() {
             </div>
           </section>
 
-          {sticky && !enRecherche && (
+          {sticky && (
             <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-marine/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur md:hidden">
               <button type="button" onClick={() => cta("sticky")} className={`${bouton} w-full`}>Réserver mes 30 min</button>
             </div>
