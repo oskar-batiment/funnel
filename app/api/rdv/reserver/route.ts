@@ -57,8 +57,8 @@ export async function POST(req: Request) {
   }
   await sb.from("rdv_leads").update({ statut_formulaire: "rdv_reserve", updated_at: new Date().toISOString() }).eq("id", id);
 
-  // Priorité haute : bien en cours de financement (règle provisoire, à confirmer)
-  const priorite = b.statut_bien === "En financement" ? "Priorité haute" : "Normale";
+  // Priorité selon la situation : propriétaire, puis en financement, puis en recherche
+  const priorite = ({ "Propriétaire": "1 (haute)", "En financement": "2 (moyenne)", "En recherche active": "3 (basse)" } as Record<string, string>)[b.statut_bien ?? ""] ?? "-";
   const campagne = (b.utm_source ? [b.utm_source, b.utm_medium].filter(Boolean).join(" · ") : b.canal) || "direct";
   const resume = [
     `Adresse du bien : ${b.ville ?? "-"}`, `Le bien : ${b.statut_bien ?? "-"}`, `Projet : ${b.projet_type ?? "-"}`,
