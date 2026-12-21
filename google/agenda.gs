@@ -14,13 +14,11 @@ function doPost(e) {
       return reponse({ ok: true });
     }
 
-    // Plages occupées : agenda RDV et agenda principal de contact@.
+    // Plages occupées : agenda RDV uniquement.
     var occupe = [];
-    [rdv, CalendarApp.getDefaultCalendar()].forEach(function (agenda) {
-      agenda.getEvents(new Date(d.debut), new Date(d.fin)).forEach(function (ev) {
-        if (ev.getTransparency() === CalendarApp.EventTransparency.TRANSPARENT) return;
-        occupe.push([ev.getStartTime().getTime(), ev.getEndTime().getTime()]);
-      });
+    rdv.getEvents(new Date(d.debut), new Date(d.fin)).forEach(function (ev) {
+      if (ev.getTransparency() === CalendarApp.EventTransparency.TRANSPARENT) return;
+      occupe.push([ev.getStartTime().getTime(), ev.getEndTime().getTime()]);
     });
     return reponse({ ok: true, occupe: occupe });
   } catch (err) {
