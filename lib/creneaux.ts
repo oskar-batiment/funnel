@@ -25,13 +25,34 @@ function ajouterJours(date: string, n: number) {
 }
 const isoWeekday = (date: string) => { const w = new Date(`${date}T12:00:00Z`).getUTCDay(); return w === 0 ? 7 : w; };
 
+/** Dimanche de Pâques (algorithme de Meeus). */
+function paques(an: number) {
+  const a = an % 19, b = Math.floor(an / 100), c = an % 100;
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+  const n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114;
+  return `${an}-${String(Math.floor(n / 31)).padStart(2, "0")}-${String((n % 31) + 1).padStart(2, "0")}`;
+}
+
+/** Jours fériés français, plus les jours de fermeture listés dans RDV_FERMETURES (AAAA-MM-JJ, séparés par des virgules). */
+function ferme(date: string) {
+  const an = Number(date.slice(0, 4));
+  const p = paques(an);
+  const fixes = ["01-01", "05-01", "05-08", "07-14", "08-15", "11-01", "11-11", "12-25"];
+  const mobiles = [1, 39, 50].map((n) => ajouterJours(p, n)); // lundi de Pâques, Ascension, lundi de Pentecôte
+  const fermetures = (process.env.RDV_FERMETURES ?? "").split(",").map((d) => d.trim());
+  return fixes.includes(date.slice(5)) || mobiles.includes(date) || fermetures.includes(date);
+}
+
 function grille(date: string): string[] {
   const c = cfg();
-  if (!c.jours.includes(isoWeekday(date))) return [];
+  if (!c.jours.includes(isoWeekday(date)) || ferme(date)) return [];
   const out: string[] = [];
+  // Les 24 et 31/12, fermé l'après-midi.
+  const matinSeul = ["12-24", "12-31"].includes(date.slice(5));
   for (const p of c.plages) {
     const [d, f] = p.split("-");
-    for (let t = min(d); t + c.duree <= min(f); t += c.duree) out.push(hhmm(t));
+    for (let t = min(d); t + c.duree <= min(f); t += c.duree) if (!matinSeul || t < 12 * 60) out.push(hhmm(t));
   }
   return out;
 }
