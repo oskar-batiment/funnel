@@ -5,7 +5,13 @@ async function envoyer(to: string | string[], subject: string, html: string) {
   await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: process.env.MAIL_FROM ?? "OSKA.R BATIMENT <rdv@oskarbatiment.fr>", to, subject, html }),
+    body: JSON.stringify({
+      from: process.env.MAIL_FROM ?? "OSKA.R BATIMENT <rdv@oskarbatiment.fr>",
+      reply_to: process.env.MAIL_REPLY_TO ?? "contact@oskar-batiment.fr",
+      to,
+      subject,
+      html,
+    }),
   }).catch(() => {});
 }
 
