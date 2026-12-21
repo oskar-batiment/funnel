@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { admin } from "@/lib/supabase";
-import { creneauxDuJour } from "@/lib/creneaux";
+import { creneauxDuJour, inscrireAgenda } from "@/lib/creneaux";
 import { mailsReservation } from "@/lib/mail";
 
 const RE_TEL = /^(?:\+33|0)[1-9](?:[\s.-]?\d{2}){4}$/;
@@ -61,6 +61,7 @@ export async function POST(req: Request) {
     `Statut du bien : ${b.statut_bien ?? "-"}`, `Projet : ${b.projet_type ?? "-"}`, `Ville : ${b.ville ?? "-"}`,
     `Surface : ${b.surface || "-"}`, `Budget : ${b.budget ?? "-"}`, `Démarrage : ${b.demarrage ?? "-"}`, `Précisions : ${b.precisions || "-"}`,
   ].join("\n");
+  await inscrireAgenda(date, heure, `RDV ${prenom} ${nom} — ${motif}`, `${tel} — ${email}\n\n${resume}`);
   await mailsReservation({ prenom, nom, email, telephone: tel, date, heure, motif, resume });
 
   return NextResponse.json({ ok: true, personId: id });

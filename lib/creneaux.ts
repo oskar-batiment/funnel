@@ -1,4 +1,5 @@
 import { admin } from "./supabase";
+import { ajouterEvenement, instantParis, plagesOccupees } from "./agenda";
 
 const TZ = "Europe/Paris";
 const cfg = () => ({
@@ -63,7 +64,7 @@ async function pris(du: string, au: string): Promise<Set<string>> {
   return new Set((data ?? []).map((r) => `${r.date}|${String(r.heure).slice(0, 5)}`));
 }
 
-function libres(date: string, occupes: Set<string>): string[] {
+function libres(date: string, occupes: Set<string>, agenda: [number, number][]): string[] {
   const c = cfg();
   const now = maintenantParis();
   const limite = now.minutes + c.delaiH * 60;
@@ -71,7 +72,9 @@ function libres(date: string, occupes: Set<string>): string[] {
     if (occupes.has(`${date}|${h}`)) return false;
     if (date < now.date) return false;
     if (date === now.date && min(h) < limite) return false;
-    return true;
+    const debut = instantParis(date, h);
+    const fin = debut + c.duree * 60000;
+    return !agenda.some(([d, f]) => debut < f && fin > d);
   });
 }
 
@@ -79,16 +82,22 @@ export async function joursDisponibles(): Promise<string[]> {
   const c = cfg();
   const debut = maintenantParis().date;
   const fin = ajouterJours(debut, c.horizon);
-  const occupes = await pris(debut, fin);
+  const [occupes, agenda] = await Promise.all([pris(debut, fin), plagesOccupees(debut, fin)]);
   const out: string[] = [];
   for (let i = 0; i <= c.horizon; i++) {
     const j = ajouterJours(debut, i);
-    if (libres(j, occupes).length > 0) out.push(j);
+    if (libres(j, occupes, agenda).length > 0) out.push(j);
   }
   return out;
 }
 
 export async function creneauxDuJour(date: string): Promise<string[]> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
-  return libres(date, await pris(date, date));
+  const [occupes, agenda] = await Promise.all([pris(date, date), plagesOccupees(date, date)]);
+  return libres(date, occupes, agenda);
+}
+
+/** Inscrit le rendez-vous dans Google Agenda (sans effet si l'agenda n'est pas configuré). */
+export async function inscrireAgenda(date: string, heure: string, titre: string, description: string) {
+  await ajouterEvenement({ date, heure, dureeMin: cfg().duree, titre, description });
 }

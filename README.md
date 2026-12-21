@@ -17,5 +17,8 @@ Par défaut elles sont lues sur `NEXT_PUBLIC_ASSETS_BASE`. Pour être autonome, 
 ## E-mails (optionnel)
 `RESEND_API_KEY`, `MAIL_FROM`, `RDV_NOTIF_EMAIL` : confirmation au prospect et alerte interne. Sans clé, rien n'est envoyé.
 
+## Google Agenda (optionnel)
+Coller `google/agenda.gs` dans script.google.com, le déployer en application web (exécutée par vous, accès : tout le monde), puis renseigner `GOOGLE_SCRIPT_URL` et `GOOGLE_SCRIPT_SECRET`.
+
 ## Déploiement
 Nouveau projet Vercel, ajouter les variables d'environnement, puis le domaine `projet.oskarbatiment.fr` (CNAME `projet` → `cname.vercel-dns.com`).
